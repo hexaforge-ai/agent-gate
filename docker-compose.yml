@@ -1,0 +1,9 @@
+services:
+  agent-gate:
+    build: .
+    container_name: agent-gate
+    ports:
+      - "127.0.0.1:8788:8788"
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
