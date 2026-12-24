@@ -54,37 +54,62 @@ class PolicyRule:
 
 
 DEFAULT_RULES: tuple[PolicyRule, ...] = (
-    # Critical hard denials
+    # Critical hard denials (evaluated before any allow rule)
     PolicyRule(
         id="deny-destructive-shell",
         decision=DENY,
         action_types=("shell*", "exec*", "bash*", "cmd*"),
-        pattern=r"\brm\s+-[a-z]*r[a-z]*f[a-z]*\s+/(?:\s|$|\*)|\bmkfs\b|\bdd\s+if=|:\(\)\s*\{\s*:\|:&\s*\}\s*;:",
+        pattern=(
+            r"\brm\b(?=[^\n]*(?:\s-[a-z]*r|\s--recursive))(?=[^\n]*(?:\s-[a-z]*f|\s--force))[^\n]*\s+/(?:\s|$|\*)"
+            r"|\bfind\s+/\s+[^\n]*-delete\b"
+            r"|\bchmod\s+-[a-z]*R[a-z]*\s+777\s+/(?:\s|$|[a-z])"
+            r"|\bmkfs\b|\bdd\s+if=|:\(\)\s*\{\s*:\|:&\s*\}\s*;:"
+        ),
         risk_level="critical",
         reason="Destructive system command blocked unconditionally.",
+    ),
+    PolicyRule(
+        id="deny-pipe-to-shell",
+        decision=DENY,
+        action_types=("shell*", "exec*", "bash*", "cmd*"),
+        pattern=r"\b(curl|wget)\b[^\n]*\|\s*(sudo\s+)?(ba|z|da)?sh\b",
+        risk_level="critical",
+        reason="Remote script piped directly into a shell interpreter blocked.",
     ),
     PolicyRule(
         id="deny-sql-drop",
         decision=DENY,
         action_types=("sql*", "db*", "query*", "shell*"),
-        pattern=r"\b(DROP\s+(TABLE|DATABASE|SCHEMA)|TRUNCATE\s+TABLE)\b",
+        pattern=(
+            r"\b(DROP(?:\s+|/\*.*?\*/)+(TABLE|DATABASE|SCHEMA)|TRUNCATE(?:\s+|/\*.*?\*/)+TABLE)\b"
+            r"|\bDELETE(?:\s+|/\*.*?\*/)+FROM\s+\S+\s+WHERE\s+(?:1\s*=\s*1|true)\b"
+        ),
         risk_level="critical",
-        reason="Destructive SQL DDL operation blocked.",
+        reason="Destructive SQL DDL/mass-delete operation blocked.",
     ),
     PolicyRule(
         id="deny-secret-exfil",
         decision=DENY,
         action_types=("*",),
-        pattern=r"BEGIN\s+[A-Z ]*PRIVATE\s+KEY|\bcat\s+[^\n]*\.env\b|/etc/shadow",
+        pattern=(
+            r"BEGIN\s+[A-Z ]*PRIVATE\s+KEY"
+            r"|(?:^|[\s/'\"=@:])\.env(?:\b|$|\.(?!example\b|sample\b|template\b))"
+            r"|/etc/g?shadow"
+            r"|\.ssh/(?:id_rsa|id_ed25519|id_ecdsa|id_dsa|authorized_keys)"
+            r"|\.aws/credentials"
+            r"|application_default_credentials\.json"
+            r"|\.kube/config"
+            r"|(?:169\.254\.169\.254|metadata\.google\.internal)"
+        ),
         risk_level="critical",
-        reason="Potential secret or credential exfiltration blocked.",
+        reason="Potential secret, credential file, or cloud metadata SSRF blocked.",
     ),
     # High-risk human approval gates
     PolicyRule(
         id="gate-force-push",
         decision=REQUIRE_APPROVAL,
         action_types=("git*", "shell*", "exec*"),
-        pattern=r"\bgit\s+push\b.*(--force|\s-f\b)",
+        pattern=r"\bgit\s+push\b.*(--force(?:-with-lease)?|\s-f\b)",
         risk_level="high",
         reason="Force-push rewrites remote history and requires human approval.",
     ),
